@@ -1,58 +1,88 @@
 /*
- * board.h - Bảng phân chân (pin map) KIT ATmega16
+ * board.h - Phân chân Kit phát triển AVR của Viện Điện tử - Viễn thông (ĐHBK Hà Nội)
  *
- * Nguồn gốc: docs/tuan-02/pinmap.md. Mọi thay đổi phân chân phải sửa đồng thời
- * ở file này, ở pinmap.md và ở schematic (hardware/kicad).
+ * Lấy theo "Hình 1 - Sơ đồ nguyên lý mạch Kit" trong tài liệu kỹ thuật của Viện
+ * và đã kiểm tra lại trên bo em hàn. Bảng đầy đủ ở docs/tuan-02/pinmap.md.
  *
- * Clock: thạch anh ngoài 8 MHz (fuse CKSEL = 1111, SUT = 11).
- * JTAG phải tắt (fuse JTAGEN = 1) để dùng PC2..PC5 làm GPIO cho LED.
+ *   LED đơn D3..D10  : PD0..PD7, anode chung qua R4 (1 kΩ) lên VCC khi cắm JP1
+ *                      -> TÍCH CỰC MỨC THẤP (ghi 0 thì LED sáng)
+ *   LED 7 thanh D11  : PORTC qua R6..R13 (1 kΩ), anode chung lên VCC khi cắm JP2
+ *                      a=PC5 b=PC4 c=PC2 d=PC1 e=PC0 f=PC6 g=PC7 dot=PC3, tích cực mức thấp
+ *   Nút B1..B4       : PB0..PB3, kéo lên bằng R3 (10 kΩ), nhấn thì về 0
+ *   Biến trở VR1     : PA0 (ADC0), có tụ C6 100 nF
+ *   LCD1602 (J7)     : RS=PD6, RW=PD5, E=PD7, D0..D7=PC0..PC7 (dùng 4 bit D4..D7=PC4..PC7)
+ *   UART (J8)        : PD0=RXD, PD1=TXD, qua R15/R14 100 Ω tới module FT232RL
+ *   ISP (J2)         : MOSI=PB5, MISO=PB6, SCK=PB7, RESET
+ *   Cảm biến LM35    : chân OUT cắm vào PA1 (ADC1) qua đầu cắm J3
+ *
+ * Xung nhịp: chip đang để fuse xuất xưởng LFUSE=0xE1, HFUSE=0x99
+ *   -> RC nội 1 MHz, JTAG đang bật. Vì vậy F_CPU mặc định là 1 MHz và mọi bài
+ *   đều gọi jtag_tat() ở đầu main() để lấy lại PC2..PC5.
+ *   Nếu sau này ghi fuse 0xFF/0xD9 (thạch anh 8 MHz, tắt JTAG) thì build với
+ *   -DF_CPU=8000000UL, không phải sửa code.
  */
 #ifndef BOARD_H
 #define BOARD_H
 
 #ifndef F_CPU
-#define F_CPU 8000000UL
+#define F_CPU 1000000UL
 #endif
 
 #include <avr/io.h>
+#include <stdint.h>
 
-/* ---- LED đơn: 8 LED nối PORTC, tích cực mức cao (qua R 330 Ω xuống GND) ---- */
-#define LED_DDR        DDRC
-#define LED_PORT       PORTC
+/* ---------------- LED đơn: PORTD, tích cực mức thấp ---------------- */
+#define LED_DDR        DDRD
+#define LED_PORT       PORTD
+/* PD0, PD1 là RXD/TXD của UART. Bài nào dùng UART thì chỉ được điều khiển
+ * 6 LED trên PD2..PD7, không được đặt PD0 làm đầu ra. */
+#define LED_MASK_UART  0xFC
 
-/* ---- Nút nhấn: kéo lên 10 kΩ, nhấn = mức 0 ---- */
-#define BTN_DDR        DDRD
-#define BTN_PORT       PORTD
-#define BTN_PIN        PIND
-#define BTN1_BIT       PD2     /* SW1 -> INT0 */
-#define BTN2_BIT       PD3     /* SW2 -> INT1 */
+/* ---------------- LED 7 thanh: PORTC, tích cực mức thấp ------------ */
+#define SEG_DDR        DDRC
+#define SEG_PORT       PORTC
+#define SEG_A          (1 << PC5)
+#define SEG_B          (1 << PC4)
+#define SEG_C          (1 << PC2)
+#define SEG_D          (1 << PC1)
+#define SEG_E          (1 << PC0)
+#define SEG_F          (1 << PC6)
+#define SEG_G          (1 << PC7)
+#define SEG_DOT        (1 << PC3)
 
-/* ---- Timer/Counter: chân so sánh ra để quan sát bằng oscilloscope ---- */
-#define OC1A_DDR       DDRD
-#define OC1A_BIT       PD5     /* OC1A */
-#define OC0_DDR        DDRB
-#define OC0_BIT        PB3     /* OC0 (dùng chung hàng phím ROW3, chỉ dùng khi không gắn phím) */
+/* ---------------- Nút nhấn B1..B4: PB0..PB3 ------------------------ */
+#define BTN_DDR        DDRB
+#define BTN_PIN        PINB
+#define BTN_MASK       0x0F          /* PB0..PB3 */
+/* Nút nối thẳng xuống GND nên PB0..PB3 PHẢI luôn là đầu vào.
+ * Đặt làm đầu ra mức 1 rồi nhấn nút là chập VCC - GND qua chân chip. */
 
-/* ---- ADC: biến trở VR1 nối ADC0 (PA0), tham chiếu AVCC ---- */
-#define ADC_POT_CH     0
+/* ---------------- ADC ---------------------------------------------- */
+#define ADC_KENH_VR1   0             /* PA0: biến trở VR1 */
+#define ADC_KENH_LM35  1             /* PA1: cảm biến LM35 */
 
-/* ---- UART: PD0 = RXD, PD1 = TXD -> module USB-UART (CP2102/CH340) ---- */
-#define UART_BAUD      9600UL
-
-/* ---- LCD1602 chế độ 4 bit: D4..D7 = PA4..PA7, RS = PD6, EN = PD7, RW nối GND ---- */
-#define LCD_DATA_DDR   DDRA
-#define LCD_DATA_PORT  PORTA
-#define LCD_D4_BIT     PA4
+/* ---------------- LCD1602 chế độ 4 bit ----------------------------- */
+#define LCD_DATA_DDR   DDRC
+#define LCD_DATA_PORT  PORTC          /* D4..D7 = PC4..PC7 */
 #define LCD_CTRL_DDR   DDRD
 #define LCD_CTRL_PORT  PORTD
-#define LCD_RS_BIT     PD6
-#define LCD_EN_BIT     PD7
+#define LCD_RS         PD6
+#define LCD_RW         PD5
+#define LCD_E          PD7
+/* LCD dùng chung PORTC với LED 7 thanh và PD5..PD7 với LED D8..D10:
+ * khi chạy bài có LCD thì THÁO JP2 (và JP1 nếu không cần LED). */
 
-/* ---- Ma trận phím 4x4: hàng PB0..PB3 (ra), cột PB4..PB7 (vào, kéo lên nội) ---- */
-#define KEY_DDR        DDRB
-#define KEY_PORT       PORTB
-#define KEY_PIN        PINB
-#define KEY_ROW_MASK   0x0F
-#define KEY_COL_MASK   0xF0
+/* ---------------- UART --------------------------------------------- */
+#define UART_BAUD      9600UL
+
+/* Tắt JTAG bằng phần mềm: ghi bit JTD vào MCUCSR hai lần liên tiếp trong
+ * vòng 4 chu kỳ máy (datasheet ATmega16A, mục "MCU Control and Status
+ * Register"). Đọc MCUCSR trước để giữ nguyên bit ISC2 của ngắt INT2. */
+static inline void jtag_tat(void)
+{
+    uint8_t m = MCUCSR | (1 << JTD);
+    MCUCSR = m;
+    MCUCSR = m;
+}
 
 #endif /* BOARD_H */

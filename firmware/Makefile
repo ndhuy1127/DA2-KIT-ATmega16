@@ -1,10 +1,11 @@
-# Build toàn bộ bài lab cho ATmega16 @ 8 MHz
+# Build toàn bộ bài lab cho ATmega16 trên Kit của Viện (mặc định RC nội 1 MHz)
 #   make                          -> build tất cả, file .hex nằm trong build/
 #   make flash LAB=01_gpio_led    -> nạp 1 bài qua USBasp
 #   make fuses                    -> ghi fuse: thạch anh ngoài 8 MHz, tắt JTAG
+#                                    (khi đó build lại với F_CPU=8000000UL)
 
 MCU      := atmega16
-F_CPU    := 8000000UL
+F_CPU    ?= 1000000UL
 CC       := avr-gcc
 OBJCOPY  := avr-objcopy
 SIZE     := avr-size
@@ -17,8 +18,10 @@ LDFLAGS  := -Wl,--gc-sections
 
 # Liệt kê tường minh (không dùng $(wildcard)): make bản Windows lỗi readdir khi
 # đường dẫn thư mục có dấu tiếng Việt, ví dụ "D:/Đồ án 2/...".
-LABS     := 01_gpio_led 02_button 03_ext_interrupt 04_timer
-COMMON   :=
+LABS     := 00_kit_test 01_gpio_led 02_button 03_ext_interrupt 04_timer \
+            05_adc_lcd 06_uart 07_lm35_nhiet_do 08_test_kit
+COMMON   := common/adc.c common/lcd.c common/led7.c common/nut.c common/uart.c
+HEADERS  := common/board.h common/adc.h common/lcd.h common/led7.h common/nut.h common/uart.h
 HEXES    := $(addprefix build/,$(addsuffix .hex,$(LABS)))
 
 # Fuse ATmega16:
@@ -33,7 +36,7 @@ HFUSE    := 0xD9
 
 all: $(HEXES)
 
-build/%.elf: labs/%/main.c $(COMMON) common/board.h | build
+build/%.elf: labs/%/main.c $(COMMON) $(HEADERS) | build
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(filter %.c,$^)
 	$(SIZE) $@
 
@@ -44,10 +47,10 @@ build:
 	mkdir -p build
 
 flash: build/$(LAB).hex
-	$(AVRDUDE) -c $(PROG) -p m16 -U flash:w:$<:i
+	$(AVRDUDE) -c $(PROG) -p m16 -B 32 -U flash:w:$<:i
 
 fuses:
-	$(AVRDUDE) -c $(PROG) -p m16 -U lfuse:w:$(LFUSE):m -U hfuse:w:$(HFUSE):m
+	$(AVRDUDE) -c $(PROG) -p m16 -B 32 -U lfuse:w:$(LFUSE):m -U hfuse:w:$(HFUSE):m
 
 clean:
 	rm -rf build

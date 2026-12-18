@@ -1,4 +1,4 @@
-"""Sinh mạch nguyên lý KiCad (hardware/kicad/KIT-ATmega16.kicad_sch) từ design.py.
+"""Tạo mạch nguyên lý KiCad (hardware/kicad/KIT-ATmega16.kicad_sch) từ design.py.
 
 Chạy:  python hardware/scripts/gen_schematic.py
 Sau đó: kicad-cli sch upgrade / erc / export netlist (xem hardware/README.md).
@@ -84,6 +84,23 @@ def lib_pins(lib_id):
     return pins
 
 
+def body_extent_x(lib_id, rot):
+    """Mép phải (theo trục x màn hình) của phần hình vẽ symbol sau khi xoay."""
+    pts = []
+
+    def walk(node):
+        for x in node:
+            if isinstance(x, list) and x:
+                if x[0] == 'pin':
+                    continue
+                if x[0] in ('xy', 'start', 'end', 'mid', 'center') and len(x) >= 3:
+                    pts.append((float(x[1]), float(x[2])))
+                walk(x)
+    for unit in find_all(flat_symbol(lib_id), 'symbol'):
+        walk(unit)
+    return max((rot_pt(px, py, rot)[0] for px, py in pts), default=1.27)
+
+
 # ------------------------------------------------------------ hình học
 def rot_pt(x, y, deg):
     r = math.radians(deg)
@@ -133,11 +150,19 @@ def lib_field(lib_id, name, x, y, rot, value, hide=False):
     at = find(p, 'at')
     fx, fy = rot_pt(float(at[1]), float(at[2]), rot)
     ang = int(float(at[3])) if len(at) > 3 else 0
-    if rot in (90, 270):
-        # symbol xoay đứng (LED): xếp Reference/Value chồng nhau bên phải thân
-        dy = -1.27 if name == 'Reference' else 1.27
-        node = prop(name, value, round(x + 2.54, 2), round(y + dy, 2), 'left', hide)
-        node[3][3] = 0
+    if rot in (90, 270) and not lib_id.startswith('power:'):
+        lp = lib_pins(lib_id)
+        ys = {round(rot_pt(px, py, rot)[1], 2) for px, py, _ in lp.values()}
+        if len(lp) == 2 and len(ys) == 1:
+            # 2 chân nằm ngang (điện trở xoay ngang): Reference ở trên, Value ở dưới
+            dy = -2.54 if name == 'Reference' else 2.54
+            node = prop(name, value, x, round(y + dy, 2), None, hide)
+        else:
+            # symbol xoay đứng (LED, nút nhấn): xếp Reference/Value chồng nhau bên phải thân
+            dy = -1.27 if name == 'Reference' else 1.27
+            dx = max(2.54, round(body_extent_x(lib_id, rot) + 1.27, 2))
+            node = prop(name, value, round(x + dx, 2), round(y + dy, 2), 'left', hide)
+        node[3][3] = (360 - rot) % 360     # bù góc xoay của symbol -> chữ nằm ngang, không bị lật
         return node
     else:
         e = find(p, 'effects')
@@ -186,7 +211,7 @@ def build():
     items, lib_ids = [], []
     points = {}              # tọa độ -> tên net (để phát hiện chạm chập ngoài ý muốn)
     direct = {}              # net '~' -> danh sách điểm chân
-    pwr_count = 0
+    pending = []             # (ref, net, điểm cuối dây, hướng) chờ đặt power symbol
 
     def claim(pt, net, what):
         old = points.get(pt)
@@ -225,14 +250,49 @@ def build():
             claim(end, net, key)
             items.append(wire((px, py), end, key))
             if net in POWER_NETS:
-                pwr_count += 1
-                ref = f'#PWR{pwr_count:03d}'
-                lib_id = f'power:{net}'
-                if lib_id not in lib_ids:
-                    lib_ids.append(lib_id)
-                items.append(symbol_instance(ref, lib_id, net, '', end[0], end[1], power_rot(net, d), ['1']))
+                pending.append((c['ref'], net, end, d))
             else:
                 items.append(label(net, end, d, key))
+
+    # ---- đặt power symbol
+    def free(pt):
+        return pt not in points
+
+    placed = set()
+    groups = {}
+    for ref, net, end, d in pending:
+        if d[1] == 0:            # dây ra nằm ngang: gom theo cột
+            groups.setdefault((ref, net, end[0], d), []).append(end)
+        else:
+            groups.setdefault((ref, net, end, d), []).append(end)
+    pwr_count = 0
+    for (ref, net, _, d), ends in groups.items():
+        ends = sorted(set(ends), key=lambda p: p[1])
+        up = -1 if net == '+5V' else 1                     # hướng tự nhiên trên màn hình
+        sym_d = d
+        at = ends[0]
+        if d[1] == 0:
+            at = ends[0] if up < 0 else ends[-1]
+            if all(free((at[0], round(at[1] + up * 1.27 * k, 2))) for k in (1, 2)):
+                sym_d = (0, up)
+                # nối các điểm cuối cùng cột bằng một dây dọc
+                for i, (a, b) in enumerate(zip(ends, ends[1:])):
+                    yy = a[1] + 1.27
+                    while yy < b[1] - 0.01:
+                        claim((a[0], round(yy, 2)), net, f'{ref}.{net}.bus')
+                        yy += 1.27
+                    items.append(wire(a, b, f'{ref}.{net}.bus{i}'))
+                ends = [at]
+        for e in ends:
+            if (net, e) in placed:
+                continue
+            placed.add((net, e))
+            pwr_count += 1
+            lib_id = f'power:{net}'
+            if lib_id not in lib_ids:
+                lib_ids.append(lib_id)
+            items.append(symbol_instance(f'#PWR{pwr_count:03d}', lib_id, net, '', e[0], e[1],
+                                         power_rot(net, sym_d), ['1']))
 
     for net, pts in direct.items():
         if len(pts) < 2:
@@ -249,10 +309,11 @@ def build():
     lib_symbols = [S('lib_symbols')] + [flat_symbol(l) for l in lib_ids]
     sch = [S('kicad_sch'), [S('version'), 20231120], [S('generator'), 'eeschema'],
            [S('generator_version'), '8.0'], [S('uuid'), ROOT_UUID], [S('paper'), 'A3'],
-           [S('title_block'), [S('title'), 'KIT phát triển ATmega16'], [S('date'), '2026-10-06'],
-            [S('rev'), '1.0'], [S('company'), 'Đồ án 2 - DA26111 - Nguyễn Đức Huy'],
+           [S('title_block'), [S('title'), 'Kit phát triển AVR ATmega16 (vẽ lại Kit của Viện ĐT-VT)'], [S('date'), '2026-12-18'],
+            [S('rev'), '2.0'], [S('company'), 'Đồ án 2 - DA26111 - Nguyễn Đức Huy'],
             [S('comment'), 1, 'GVHD: ThS. Nguyễn Minh Đức'],
-            [S('comment'), 2, 'Sinh tự động bởi hardware/scripts/gen_schematic.py']],
+            [S('comment'), 2, 'Theo tài liệu kỹ thuật Kit phát triển AVR - Viện Điện tử - Viễn thông, ĐHBK Hà Nội'],
+            [S('comment'), 3, 'Dữ liệu nguồn: hardware/scripts/design.py']],
            lib_symbols] + items + [
            [S('sheet_instances'), [S('path'), '/', [S('page'), '1']]]]
     os.makedirs(OUT_DIR, exist_ok=True)

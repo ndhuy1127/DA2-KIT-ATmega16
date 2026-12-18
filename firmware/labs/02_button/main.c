@@ -1,53 +1,39 @@
 /*
- * Bài 02 - GPIO vào: đọc nút nhấn bằng phương pháp hỏi vòng (polling)
+ * Bài 02 - Đọc trạng thái logic đầu vào số (4 nút nhấn)
+ * Theo ví dụ 3.3 trong tài liệu hướng dẫn của Viện.
  *
- *   SW1 (PD2): mỗi lần nhấn dịch LED sáng sang trái 1 vị trí (xoay vòng)
- *   SW2 (PD3): mỗi lần nhấn đảo trạng thái toàn bộ LED
+ * Yêu cầu:
+ *   - Không nhấn nút: LED đơn tắt hết, LED 7 thanh hiện 0.
+ *   - Giữ nút Bx (x = 1..4): LED 7 thanh hiện x, sáng cặp LED đơn thứ x
+ *     (B1: D3-D4, B2: D5-D6, B3: D7-D8, B4: D9-D10).
  *
- * Chống dội: trạng thái nút phải giữ ổn định DEBOUNCE_MS mới được chấp nhận;
- * chỉ xử lý cạnh xuống (nhả -> nhấn), giữ nút không lặp lại hành động.
+ * Nút nối thẳng từ chân PB0..PB3 xuống GND, R3 (10 kΩ) kéo lên VCC:
+ *   thả nút -> chân đọc 1, nhấn nút -> chân đọc 0.
+ * Phần cứng: cắm JP1 và JP2.
  */
 #include "board.h"
+#include "led7.h"
+#include "nut.h"
 #include <util/delay.h>
-#include <stdint.h>
-#include <stdbool.h>
-
-#define DEBOUNCE_MS 20
-
-/* Trả về true đúng một lần cho mỗi lần nhấn đã chống dội. */
-static bool button_pressed(uint8_t bit, uint8_t *last_state)
-{
-    uint8_t now = BTN_PIN & (1 << bit);
-    if (now == *last_state)
-        return false;
-
-    _delay_ms(DEBOUNCE_MS);
-    now = BTN_PIN & (1 << bit);
-    if (now == *last_state)
-        return false;            /* chỉ là xung nhiễu/dội */
-
-    *last_state = now;
-    return now == 0;             /* nhấn = mức 0 */
-}
 
 int main(void)
 {
+    jtag_tat();
+
+    LED_PORT = 0xFF;
     LED_DDR = 0xFF;
-
-    BTN_DDR &= ~((1 << BTN1_BIT) | (1 << BTN2_BIT));
-    BTN_PORT |= (1 << BTN1_BIT) | (1 << BTN2_BIT);   /* kéo lên nội, dự phòng R ngoài */
-
-    uint8_t sw1 = 1 << BTN1_BIT;
-    uint8_t sw2 = 1 << BTN2_BIT;
-    uint8_t pattern = 0x01;
-    bool inverted = false;
+    led7_khoitao();
+    nut_khoitao();
 
     for (;;) {
-        if (button_pressed(BTN1_BIT, &sw1))
-            pattern = (uint8_t)((pattern << 1) | (pattern >> 7));
-        if (button_pressed(BTN2_BIT, &sw2))
-            inverted = !inverted;
+        uint8_t nut = nut_doc();            /* 0 hoặc 1..4 */
 
-        LED_PORT = inverted ? (uint8_t)~pattern : pattern;
+        led7_hien(nut, 0);
+        if (nut == 0)
+            LED_PORT = 0xFF;                /* tắt hết */
+        else
+            LED_PORT = (uint8_t)~(0x03 << (2 * (nut - 1)));   /* 2 bit = 0 -> 2 LED sáng */
+
+        _delay_ms(10);
     }
 }

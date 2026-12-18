@@ -1,78 +1,77 @@
 /*
- * Bài 03 - Ngắt ngoài INT0 / INT1
+ * Bài 03 - Ngắt ngoài
  *
- *   INT0 (PD2, SW1): cạnh xuống -> tăng bộ đếm, hiển thị nhị phân trên PC0..PC6
- *   INT1 (PD3, SW2): cạnh xuống -> xóa bộ đếm về 0
+ * Trên Kit, nút B3 nối chân PB2 - cũng là chân ngắt ngoài INT2. (INT0, INT1
+ * nằm ở PD2, PD3 đang dùng cho LED đơn; muốn thử thì nối thêm nút ở đầu cắm J6.)
  *
- * Vòng lặp chính chỉ làm việc "nền" (nháy PC7 chu kỳ 1 s) để chứng minh
- * sự kiện nút nhấn được xử lý bởi ngắt chứ không phải hỏi vòng.
- * Chống dội: sau mỗi lần ngắt, tạm khóa ngắt đó trong LOCKOUT_MS (đếm trong
- * vòng lặp chính) để không đếm nhiều lần do dội phím.
+ * Yêu cầu:
+ *   - Mỗi lần nhấn B3: ngắt INT2 (sườn xuống) tăng biến đếm.
+ *   - LED 7 thanh hiện hàng đơn vị của số đếm, dãy LED đơn hiện số đếm dạng
+ *     nhị phân (LED sáng = bit 1).
+ *   - Nhấn B1: xóa số đếm về 0 (đọc kiểu hỏi vòng, để so sánh với ngắt).
+ *
+ * Phần cứng: cắm JP1 và JP2.
  */
 #include "board.h"
+#include "led7.h"
+#include "nut.h"
 #include <avr/interrupt.h>
 #include <util/delay.h>
-#include <stdint.h>
 
-#define LOCKOUT_MS 150
-#define TICK_MS    10
+static volatile uint8_t co_ngat = 0;    /* volatile: biến đổi trong ISR */
 
-static volatile uint8_t counter;
-static volatile uint8_t lock0, lock1;     /* số tick còn khóa ngắt */
-
-ISR(INT0_vect)
+ISR(INT2_vect)
 {
-    counter++;
-    GICR &= ~(1 << INT0);
-    lock0 = LOCKOUT_MS / TICK_MS;
+    co_ngat = 1;                        /* ISR càng ngắn càng tốt */
 }
 
-ISR(INT1_vect)
+static void int2_khoitao(void)
 {
-    counter = 0;
-    GICR &= ~(1 << INT1);
-    lock1 = LOCKOUT_MS / TICK_MS;
+    /* Datasheet: đổi ISC2 có thể tự sinh ngắt, nên tắt INT2 trước, đổi xong
+     * thì xóa cờ INTF2 (ghi 1 để xóa) rồi mới bật lại. */
+    GICR &= (uint8_t)~(1 << INT2);
+    MCUCSR &= (uint8_t)~(1 << ISC2);    /* ISC2 = 0: ngắt ở sườn xuống (lúc nhấn) */
+    GIFR = (1 << INTF2);
+    GICR |= (1 << INT2);
 }
 
-static void ext_int_init(void)
+static void hien_thi(uint8_t dem)
 {
-    BTN_DDR &= ~((1 << BTN1_BIT) | (1 << BTN2_BIT));
-    BTN_PORT |= (1 << BTN1_BIT) | (1 << BTN2_BIT);
-
-    /* ISCx1:ISCx0 = 10 -> ngắt khi có cạnh xuống */
-    MCUCR = (MCUCR & 0xF0) | (1 << ISC01) | (1 << ISC11);
-    GIFR = (1 << INTF0) | (1 << INTF1);   /* xóa cờ treo */
-    GICR |= (1 << INT0) | (1 << INT1);
-}
-
-/* Mở lại ngắt sau thời gian khóa; xóa cờ phát sinh do dội trong lúc khóa.
- * Gọi khi đã cli(). */
-static void unlock_tick(volatile uint8_t *lock, uint8_t int_bit, uint8_t flag_bit)
-{
-    if (*lock && --*lock == 0) {
-        GIFR = (1 << flag_bit);
-        GICR |= (1 << int_bit);
-    }
+    led7_hien(dem % 10, 0);
+    LED_PORT = (uint8_t)~dem;           /* LED tích cực mức thấp */
 }
 
 int main(void)
 {
+    jtag_tat();
+
+    LED_PORT = 0xFF;
     LED_DDR = 0xFF;
-    ext_int_init();
-    sei();
+    led7_khoitao();
+    nut_khoitao();                      /* PB2 là đầu vào, R3 kéo lên */
+    int2_khoitao();
+    sei();                              /* bật ngắt toàn cục (bit I trong SREG) */
 
-    uint8_t heartbeat = 0;
+    uint8_t dem = 0;
+    hien_thi(dem);
+
     for (;;) {
-        _delay_ms(TICK_MS);
+        if (co_ngat) {
+            dem++;
+            hien_thi(dem);
 
-        cli();
-        unlock_tick(&lock0, INT0, INTF0);
-        unlock_tick(&lock1, INT1, INTF1);
-        uint8_t shown = counter & 0x7F;
-        sei();
+            /* Chống dội: chờ nhả nút rồi thêm 50 ms, xóa các cờ ngắt do tiếp
+             * điểm nảy sinh ra trong lúc đó. */
+            while (!(BTN_PIN & (1 << PB2)))
+                ;
+            _delay_ms(50);
+            GIFR = (1 << INTF2);
+            co_ngat = 0;
+        }
 
-        if (++heartbeat >= 100)
-            heartbeat = 0;                                  /* 100 x 10 ms = 1 s */
-        LED_PORT = shown | (heartbeat < 50 ? 0x80 : 0);     /* PC7 = nhịp nền */
+        if (!(BTN_PIN & (1 << PB0))) {   /* B1: xóa số đếm */
+            dem = 0;
+            hien_thi(dem);
+        }
     }
 }

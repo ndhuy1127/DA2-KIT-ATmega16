@@ -23,35 +23,52 @@ FP_DIR = os.environ.get('KICAD_FOOTPRINTS',
                         r'C:\Users\ndhuy\AppData\Local\Programs\KiCad\10.0\share\kicad\footprints')
 
 OX, OY = 100.0, 50.0           # gốc bo trên trang
-W, H = 150.0, 110.0            # kích thước bo (mm)
-# tên net theo netlist KiCad (nhãn cục bộ có tiền tố '/')
-POWER_NETS = ('+5V', 'GND', '/VIN', 'Net-(D1-A)', '/AVCC', '/ISP_VCC')
+W, H = 110.0, 95.0             # kích thước bo (mm), gần đúng tỉ lệ Kit của Viện
+# net nguồn đi dây to: xác định theo chân của IC1 (VIN, GND, +5V) và anode D1 (sau jack)
+POWER_PINS = [('IC1', '1'), ('IC1', '2'), ('IC1', '3'), ('D1', '2')]
 
-# ref: (x, y, góc) tính theo mm từ góc trên-trái của bo
+# ref: (x, y, góc) tính theo mm từ góc trên-trái của bo, gốc footprint là chân 1.
+# Bố trí theo mạch in của Viện: nguồn ở cạnh trên, nút nhấn bên trái, IC2 ở giữa,
+# header PB/PD bên trái và PA/PC bên phải IC2, LCD J7 + LED 7 thanh bên phải, dãy LED + UART ở cạnh dưới.
 PLACE = {
+    # lỗ bắt vít, lỗ tản nhiệt
+    'H1': (4, 4, 0), 'H2': (106, 4, 0), 'H3': (4, 91, 0), 'H4': (106, 91, 0), 'H5': (51.54, 5, 0),
     # nguồn
-    'J1': (14, 14, 0), 'D1': (22, 22, 0), 'C1': (36, 12, 0), 'C2': (48, 14, 0),
-    'U2': (58, 12, 0), 'C3': (70, 12, 0), 'C4': (78, 14, 0),
-    'R1': (122, 8, 0), 'D2': (137, 8, 0),
-    # MCU và lân cận
-    'U1': (62, 32, 0),
-    'C10': (56, 58, 90), 'Y1': (50, 66, 90), 'C6': (44, 72, 90), 'C7': (44, 63, 90),
-    'R2': (38, 52, 90), 'C5': (44, 52, 90), 'D3': (32, 52, 90), 'SW3': (12, 42, 0),
-    'L1': (84, 58, 0), 'C8': (84, 62, 0), 'C9': (84, 52, 0), 'RV1': (88, 30, 0),
-    # nạp / giao tiếp
-    'J2': (22, 58, 0), 'JP1': (34, 62, 0), 'J3': (6, 84, 0),
-    # nút nhấn
-    'SW1': (14, 88, 0), 'SW2': (28, 88, 0), 'R11': (38, 80, 0), 'R12': (38, 84, 0),
-    # LCD, phím
-    'J4': (100, 70, 90), 'RV2': (96, 80, 0), 'R13': (110, 80, 0), 'J5': (118, 90, 90),
-    # header cổng
-    'J6': (12, 104, 90), 'J7': (46, 104, 90), 'J8': (80, 104, 90), 'J9': (114, 104, 90),
-    # lỗ bắt vít
-    'H1': (4, 4, 0), 'H2': (146, 4, 0), 'H3': (4, 106, 0), 'H4': (146, 106, 0),
+    'J1': (19, 15, 270), 'D1': (27, 15, 90), 'C1': (31.8, 10, 0), 'IC1': (49, 12, 0),
+    'C2': (60.5, 10, 0), 'C3': (58, 18.5, 0), 'R1': (71, 12, 90), 'D2': (75, 5, 0),
+    # biến trở ADC
+    'VR1': (88, 12, 0), 'C6': (84, 18.5, 0),
+    # nút nhấn, reset
+    'PB1': (3.5, 15, 0), 'PB2': (3.5, 24.5, 0), 'PB3': (3.5, 34, 0), 'PB4': (3.5, 43.5, 0),
+    'R2': (14, 54, 0), 'PB5': (3.5, 57, 0), 'C7': (22, 61, 0),
+    # ISP, header cổng, trở kéo lên
+    'J2': (21, 35, 0), 'J4': (33, 23, 0), 'R3': (38, 22, 270), 'J6': (33, 52, 0),
+    'J3': (67, 23, 0), 'J5': (67, 49, 0),
+    # vi điều khiển và lân cận
+    'IC2': (44, 24, 0), 'XT1': (38.6, 56, 90), 'C9': (36.5, 62, 0), 'C8': (36.5, 65.5, 0),
+    'C5': (63, 45.5, 90), 'C4': (63, 51.5, 90),
+    # LCD
+    'J7': (80, 42, 0), 'R5': (75, 86, 90),
+    # LED 7 thanh
+    'JP2': (104, 22, 0), 'D11': (89, 65, 90),
+    'R13': (88.5, 42, 90), 'R12': (92, 42, 90), 'R11': (97, 42, 90), 'R10': (100.5, 42, 90),
+    'R6': (88.5, 74, 90), 'R7': (92, 74, 90), 'R8': (97, 74, 90), 'R9': (100.5, 74, 90),
+    # dãy LED, UART
+    'R4': (36, 87, 180), 'JP1': (40, 88, 90), 'J8': (47, 88, 90),
+    'R14': (52, 82, 90), 'R15': (56, 82, 90),
 }
 for i in range(8):
-    PLACE[f'R{3 + i}'] = (100 + 5.08 * i, 50, 90)
-    PLACE[f'D{4 + i}'] = (100 + 5.08 * i, 33, 90)
+    PLACE[f'D{3 + i}'] = (6 + 3.5 * i, 78, 90)
+
+# vị trí chữ Reference (dx, dy so với chân 1, chữ nằm ngang cỡ 0.9 mm) cho chỗ linh kiện xếp sát nhau
+REF_POS = {'R1': (0, 2.6), 'R5': (-2.6, -1.27), 'R14': (0, 2.6), 'R15': (0, 2.6),
+           'C4': (0, 1.9), 'C5': (0, -4.0), 'D1': (0, 2.6), 'C8': (4.6, 0), 'C9': (4.6, 0),
+           'R4': (-10.16, 2.4), 'JP1': (1.27, 2.4), 'J8': (6.35, 2.4)}
+for k in range(4):
+    REF_POS[f'R{10 + k}'] = (0, -4.6)
+    REF_POS[f'R{6 + k}'] = (0, 2.6)
+for i in range(8):
+    REF_POS[f'D{3 + i}'] = (0, -5.7)
 
 
 def mm(v):
@@ -84,7 +101,7 @@ def read_netlist():
     return comps, nets
 
 
-def setup_rules(board):
+def setup_rules(board, power_nets):
     ds = board.GetDesignSettings()
     ns = ds.m_NetSettings
     default = ns.GetDefaultNetclass()
@@ -98,7 +115,7 @@ def setup_rules(board):
     power.SetViaDiameter(mm(1.2))
     power.SetViaDrill(mm(0.6))
     ns.SetNetclass('Power', power)
-    for net in POWER_NETS:
+    for net in power_nets:
         ns.SetNetclassPatternAssignment(net, 'Power')
     ds.m_MinClearance = mm(0.2)
     ds.m_TrackMinWidth = mm(0.25)
@@ -130,7 +147,7 @@ def silk_text(board, text, x, y, size=1.5):
 def place():
     comps, pin_nets = read_netlist()
     board = pcbnew.NewBoard(PCB)
-    setup_rules(board)
+    setup_rules(board, sorted({pin_nets[p] for p in POWER_PINS}))
 
     netinfo = {}
     for name in sorted(set(pin_nets.values())):
@@ -156,10 +173,20 @@ def place():
             net = pin_nets.get((c['ref'], pad.GetNumber()))
             if net:
                 pad.SetNet(netinfo[net])
+        ref = fp.Reference()
+        if c['ref'].startswith('H'):
+            ref.SetVisible(False)           # lỗ bắt vít không cần in tên
+        elif c['ref'] in REF_POS:
+            dx, dy = REF_POS[c['ref']]
+            ref.SetPosition(pt(x + dx, y + dy))
+            ref.SetTextAngleDegrees(0)
+            ref.SetTextSize(pcbnew.VECTOR2I(mm(0.9), mm(0.9)))
+            ref.SetTextThickness(mm(0.15))
 
     edge(board)
-    silk_text(board, 'KIT ATmega16 - DA26111', 75, 92, 2.0)
-    silk_text(board, 'Nguyen Duc Huy - 20233448 - HUST 2026', 75, 96, 1.2)
+    silk_text(board, 'KIT AVR ATmega16', 91, 83.5, 1.5)
+    silk_text(board, 'SET - HUST', 91, 86.5, 1.2)
+    silk_text(board, 'Nguyen Duc Huy - 20233448', 91, 89, 1.0)
     board.Save(PCB)
     pcbnew.ExportSpecctraDSN(board, DSN)
     print('Đã ghi', PCB, 'và', DSN)
@@ -185,7 +212,7 @@ def gnd_zone(board, layer):
 
 
 # Pad GND bị kẹp giữa các đường mạch, thermal relief chỉ ra được 1 nan -> nối đặc vào vùng đồng
-SOLID_PADS = [('C8', '2'), ('J7', '10')]
+SOLID_PADS = []
 
 
 def finish():
